@@ -12,10 +12,10 @@ boot success without testing the resulting image in QEMU.
 | Phase | Scope | Status |
 |---|---|---|
 | 1. Development environment and project structure | Repository layout, setup instructions, architecture notes, and build entry points | Complete |
-| 2. Bootloader and x86_64 entry | GRUB Multiboot2 image, 32-bit bootstrap, long-mode transition, and minimal C entry | Implemented; build/QEMU verification pending |
-| 3. Kernel initialization | Early kernel initialization beyond the Phase 2 serial entry marker | Not started |
+| 2. Bootloader and x86_64 entry | GRUB Multiboot2 image, 32-bit bootstrap, long-mode transition, and minimal C entry | Complete; ELF, ISO, and QEMU verified |
+| 3. Kernel foundation | GDT, IDT, CPU exception stubs/dispatcher, and serial exception reporting | Complete; QEMU initialization and breakpoint test verified |
 | 4. Screen output and keyboard input | Basic text/serial output and keyboard input | Not started |
-| 5. GDT, IDT, and interrupts | Descriptor tables, exception paths, and interrupt handling | Not started |
+| 5. Hardware interrupts | Interrupt-controller setup, IRQ routing, and device interrupt handling | Not started; IF remains disabled |
 | 6. Physical and virtual memory | Memory map, physical allocator, and virtual memory primitives | Not started |
 | 7. Basic device drivers | Minimal drivers needed for the target and QEMU | Not started |
 | 8. Filesystem | Initial filesystem support and storage boundary | Not started |
@@ -26,10 +26,11 @@ boot success without testing the resulting image in QEMU.
 
 ## Immediate work
 
-1. Install and verify an Ubuntu WSL2 distribution and the required cross
-   toolchain, GRUB utilities, `xorriso`, and QEMU.
-2. Run `make build`, `make validate`, `make iso`, and `make test`; record actual
-   build and QEMU output before marking Phase 2 verified.
-3. Only after the boot test passes, proceed to Phase 3 kernel initialization.
+1. Install and verify the freestanding `x86_64-elf` cross-toolchain; current
+   QEMU verification used host GCC with `CROSS_COMPILE=`.
+2. Keep external hardware interrupts disabled until interrupt-controller
+   support and device handlers are implemented.
+3. Proceed to the next incomplete milestone only after its QEMU tests pass.
 
-No phase after the current incomplete milestone should be started early.
+Phase 3's CPU exception foundation does not imply hardware IRQ or device
+interrupt support.

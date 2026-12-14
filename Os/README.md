@@ -5,9 +5,10 @@ kernel is freestanding C with x86_64 assembly, bootstrapped by GRUB and tested
 in QEMU. It is not a Linux distribution or a reskin of another operating
 system.
 
-> **Current status: Phase 2 boot path implemented; not yet verified in QEMU.**
-> This host has no registered WSL distribution or installed cross-toolchain,
-> GRUB utilities, or QEMU. No successful boot is claimed.
+> **Current status: Phase 2 boot path and Phase 3 kernel foundation are
+> implemented and verified in QEMU.** The current test run used Ubuntu 24.04
+> WSL's host GCC via `CROSS_COMPILE=`; an `x86_64-elf` cross-compiler is not
+> installed in that environment.
 
 ## Project layout
 
@@ -113,25 +114,25 @@ the configured `x86_64-elf` target.
 
 ### Build and boot test
 
-From Ubuntu, use the actual source path in WSL, direct build artifacts into
-the Linux home directory, and suppress Python bytecode writes to the
-Windows-mounted source tree:
+From Ubuntu WSL, build in the existing Linux checkout:
 
 ```sh
-cd /mnt/c/Users/Respawn/Downloads/Os
-export BUILD_DIR="$HOME/build/ma-babar-duwa-os"
-export PYTHONDONTWRITEBYTECODE=1
-make check-tools
-make clean BUILD_DIR="$BUILD_DIR"
-make test BUILD_DIR="$BUILD_DIR"
+cd /home/respawn/Ma-Babar-Duwa-OS/Os
+make CROSS_COMPILE= check-tools
+make CROSS_COMPILE= clean
+make CROSS_COMPILE= build
+make CROSS_COMPILE= iso
+make CROSS_COMPILE= test
 ```
 
-`make test` builds and validates the ELF, builds the ISO, runs validator tests,
-then boots the ISO in QEMU and checks the captured serial log for
-`MA BABAR DUWA OS: 64-bit kernel entry reached`. Only a successful QEMU test
-with that exact marker verifies Phase 2. A timeout or missing marker is
-failure, not boot evidence. For an interactive QEMU window and serial output
-use `make run` and stop it with Ctrl-C.
+`CROSS_COMPILE=` selects the available host `gcc`/`ld`; use the default
+`x86_64-elf-` prefix after installing the documented cross-compiler. `make
+test` runs Python validator tests and the descriptor/exception metadata test,
+validates the ELF and Multiboot2 header, builds the ISO, and boots it in QEMU.
+It requires the GDT, IDT, exception-metadata, kernel-entry, and breakpoint
+return serial markers and the expected QEMU debug-exit status. A timeout or a
+missing marker is failure, not boot evidence. For interactive QEMU serial
+output use `make CROSS_COMPILE= run` and stop it with Ctrl-C.
 
 `make validate` checks the ELF image with GRUB's `grub-file` and the project's
 Python standard-library validator. The latter checks ELF64/x86_64 format,
@@ -141,9 +142,13 @@ checksums, and header placement. Build output is kept under `$(BUILD_DIR)`
 (default `build/`; the commands above use `$HOME/build/ma-babar-duwa-os`).
 `make clean` removes only the selected build directory.
 
-See [docs/boot.md](docs/boot.md) for the boot sequence, current limitations,
-and troubleshooting. This milestone does not implement a filesystem,
-interrupt handling, graphics, or user space.
+The kernel installs a three-entry GDT and a 256-entry IDT before reporting
+readiness. Exception vectors 0–31 have dedicated stubs and serial reporting;
+the breakpoint exception is exercised and returns, while other CPU exceptions
+halt. Hardware interrupts remain disabled. See [docs/boot.md](docs/boot.md)
+for the boot and exception details, limitations, and troubleshooting. There
+is no filesystem, hardware interrupt controller support, graphics, or user
+space yet.
 
 ## Design identity
 

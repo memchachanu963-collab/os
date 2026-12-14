@@ -10,15 +10,18 @@ GRUB_FILE ?= grub-file
 GRUB_MKRESCUE ?= grub-mkrescue
 QEMU ?= qemu-system-x86_64
 PYTHON ?= python3
+HOST_CC ?= cc
 
 CFLAGS := -std=gnu11 -O2 -Wall -Wextra -Werror \
 	-ffreestanding -fno-stack-protector -fno-pic -fno-pie \
-	-m64 -mcmodel=small -mno-red-zone -mno-mmx -mno-sse -mno-sse2 -msoft-float
+	-m64 -mcmodel=small -mno-red-zone -mno-mmx -mno-sse -mno-sse2 \
+	-msoft-float -Ikernel/include
 ASFLAGS := -m64 -ffreestanding -fno-pic -fno-pie -mno-red-zone
 LDFLAGS := -m elf_x86_64 -z max-page-size=0x1000 -T linker.ld
 
 REQUIRED_TOOLS := $(CC) $(CROSS_COMPILE)as $(LD) \
-	$(GRUB_FILE) $(GRUB_MKRESCUE) xorriso $(QEMU) $(PYTHON) timeout grep
+	$(HOST_CC) $(GRUB_FILE) $(GRUB_MKRESCUE) xorriso $(QEMU) \
+	$(PYTHON) timeout grep
 
 .PHONY: all help check-tools build validate iso run test test-validator clean
 
@@ -57,14 +60,28 @@ $(BUILD_DIR)/.dir:
 	mkdir -p $(BUILD_DIR)
 	touch $@
 
+KERNEL_OBJECTS := \
+	$(BUILD_DIR)/entry.o \
+	$(BUILD_DIR)/kernel.o \
+	$(BUILD_DIR)/serial.o \
+	$(BUILD_DIR)/gdt.o \
+	$(BUILD_DIR)/idt.o \
+	$(BUILD_DIR)/exception.o \
+	$(BUILD_DIR)/exception_metadata.o \
+	$(BUILD_DIR)/descriptor_load.o \
+	$(BUILD_DIR)/interrupt_stubs.o
+
 $(BUILD_DIR)/entry.o: kernel/src/boot.S | $(BUILD_DIR)/.dir
 	$(CC) $(ASFLAGS) -c $< -o $@
 
-$(BUILD_DIR)/kernel.o: kernel/src/kernel.c | $(BUILD_DIR)/.dir
+$(BUILD_DIR)/%.o: kernel/src/%.c | $(BUILD_DIR)/.dir
 	$(CC) $(CFLAGS) -c $< -o $@
 
-$(BUILD_DIR)/kernel.elf: $(BUILD_DIR)/entry.o $(BUILD_DIR)/kernel.o linker.ld
-	$(LD) $(LDFLAGS) -o $@ $(BUILD_DIR)/entry.o $(BUILD_DIR)/kernel.o
+$(BUILD_DIR)/%.o: kernel/src/%.S | $(BUILD_DIR)/.dir
+	$(CC) $(ASFLAGS) -c $< -o $@
+
+$(BUILD_DIR)/kernel.elf: $(KERNEL_OBJECTS) linker.ld
+	$(LD) $(LDFLAGS) -o $@ $(KERNEL_OBJECTS)
 
 $(BUILD_DIR)/multiboot2.valid: $(BUILD_DIR)/kernel.elf scripts/check_multiboot2.py
 	$(GRUB_FILE) --is-x86-multiboot2 $(BUILD_DIR)/kernel.elf
@@ -86,8 +103,15 @@ run: iso
 		-boot order=d -serial stdio -monitor none \
 		-no-reboot -no-shutdown
 
-test-validator:
+$(BUILD_DIR)/test_exception_metadata: tests/test_exception_metadata.c \
+		kernel/src/exception_metadata.c kernel/include/descriptor.h \
+		kernel/include/exception_metadata.h kernel/include/interrupt.h | $(BUILD_DIR)/.dir
+	$(HOST_CC) -std=gnu11 -O2 -Wall -Wextra -Werror -Ikernel/include \
+		tests/test_exception_metadata.c kernel/src/exception_metadata.c -o $@
+
+test-validator: $(BUILD_DIR)/test_exception_metadata
 	$(PYTHON) -m unittest discover -s tests -v
+	$(BUILD_DIR)/test_exception_metadata
 
 test: test-validator iso
 	@rm -f -- $(BUILD_DIR)/qemu-serial.log; \
@@ -103,10 +127,19 @@ test: test-validator iso
 	  printf 'QEMU returned %s; expected debug-exit status 33.\n' "$$status" >&2; \
 	  exit 1; \
 	fi; \
-	if ! grep -Fq 'MA BABAR DUWA OS: 64-bit kernel entry reached' $(BUILD_DIR)/qemu-serial.log; then \
-	  printf '%s\n' 'Kernel entry marker was not found in QEMU serial output.' >&2; \
-	  exit 1; \
-	fi; \
+	for marker in \
+	  'GDT: initialized' \
+	  'IDT: initialized' \
+	  'CPU exception metadata: validated' \
+	  'MA BABAR DUWA OS: 64-bit kernel entry reached' \
+	  'EXCEPTION 3: Breakpoint' \
+	  'error code: none' \
+	  'IDT breakpoint test: returned'; do \
+	  if ! grep -Fq "$$marker" $(BUILD_DIR)/qemu-serial.log; then \
+	    printf 'Missing QEMU serial marker: %s\n' "$$marker" >&2; \
+	    exit 1; \
+	  fi; \
+	done; \
 	printf '%s\n' 'PASS: QEMU reached the 64-bit C kernel entry.'
 
 clean:
