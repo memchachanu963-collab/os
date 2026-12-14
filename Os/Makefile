@@ -53,13 +53,14 @@ check-tools:
 
 validate: $(BUILD_DIR)/multiboot2.valid
 
-$(BUILD_DIR):
-	mkdir -p $@
+$(BUILD_DIR)/.dir:
+	mkdir -p $(BUILD_DIR)
+	touch $@
 
-$(BUILD_DIR)/entry.o: kernel/src/boot.S | $(BUILD_DIR)
+$(BUILD_DIR)/entry.o: kernel/src/boot.S | $(BUILD_DIR)/.dir
 	$(CC) $(ASFLAGS) -c $< -o $@
 
-$(BUILD_DIR)/kernel.o: kernel/src/kernel.c | $(BUILD_DIR)
+$(BUILD_DIR)/kernel.o: kernel/src/kernel.c | $(BUILD_DIR)/.dir
 	$(CC) $(CFLAGS) -c $< -o $@
 
 $(BUILD_DIR)/kernel.elf: $(BUILD_DIR)/entry.o $(BUILD_DIR)/kernel.o linker.ld
